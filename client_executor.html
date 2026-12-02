@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>Loading…</title>
+<style>
+  html,body{margin:0;padding:0;background:#020617;min-height:100vh;overflow-x:hidden}
+  .loading{color:#94a3b8;font-family:sans-serif;text-align:center;
+    padding:100px 20px;font-size:1.1rem}
+</style>
+</head>
+<body>
+<div class="loading">⏳ جارٍ التحقق من الخادم…</div>
+
+<script>
+/* ============================================================
+   client_executor.html — المنفذ الأعمى
+   لا يعرف: البطاقات، الألوان، الترتيب، القواعد
+   كل شيء يأتي من الخادم
+   ============================================================ */
+(async function () {
+  "use strict";
+
+  /* ============================================================
+     1. دالة التوليد — تبني الصفحة الثانية كاملة من بيانات الخادم
+     ============================================================ */
+  let renderEngine = function (params, token) {
+
+    /* فحص بسيط: يجب أن يوجد token + بيانات صالحة */
+    if (!token || !params || !Array.isArray(params.deck)) return;
+
+    /* --- بناء بطاقات HTML من deck القادم من الخادم --- */
+    var cardsHtml = params.deck.map(function (emoji) {
+      return (
+        '<div class="card" data-emoji="' + emoji + '">' +
+          '<div class="card-inner">' +
+            '<div class="card-front"></div>' +
+            '<div class="card-back">' + emoji + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+
+    /* --- دالة اللعبة التي ستُحقن في الصفحة الجديدة --- */
+    var gameCode = '(' + gameLogic.toString() + ')(' +
+                   JSON.stringify(params) + ');';
+
+    /* --- CSS الواجهة (مأخوذ من theme القادم من الخادم) --- */
+    var css = [
+      '*{margin:0;padding:0;box-sizing:border-box}',
+      'html,body{background:radial-gradient(circle at 10% 10%,#1e1b4b 0%,#0f172a 60%,#020617 100%);',
+      '  min-height:100vh;overflow-x:hidden;font-family:"Segoe UI",Tahoma,sans-serif;color:#e2e8f0}',
+      '.game-container{max-width:640px;margin:0 auto;padding:40px 20px;',
+      '  display:flex;flex-direction:column;align-items:center;gap:24px;min-height:100vh}',
+      'header{text-align:center}',
+      'h1{font-size:2.2rem;margin-bottom:8px;',
+      '  background:linear-gradient(135deg,' + params.theme.primary + ',' + params.theme.accent + ');',
+      '  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}',
+      '.subtitle{color:#94a3b8;font-size:.95rem}',
+      '.stats{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;width:100%}',
+      '.stat{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);',
+      '  border-radius:12px;padding:10px 20px;min-width:100px;display:flex;',
+      '  flex-direction:column;align-items:center;backdrop-filter:blur(10px)}',
+      '.stat .label{font-size:.72rem;color:#94a3b8;margin-bottom:2px}',
+      '.stat span:last-child{font-size:1.3rem;font-weight:700;color:#f1f5f9}',
+      '.board{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;',
+      '  width:100%;max-width:480px}',
+      '.card{aspect-ratio:1;cursor:pointer;perspective:1000px}',
+      '.card-inner{position:relative;width:100%;height:100%;transition:transform .5s;',
+      '  transform-style:preserve-3d;border-radius:14px}',
+      '.card.flipped .card-inner,.card.matched .card-inner{transform:rotateY(180deg)}',
+      '.card-front,.card-back{position:absolute;inset:0;display:flex;align-items:center;',
+      '  justify-content:center;border-radius:14px;backface-visibility:hidden;font-size:2.2rem}',
+      '.card-front{background:linear-gradient(135deg,#4c1d95,' + params.theme.primary + ');',
+      '  border:1px solid rgba(255,255,255,.15);box-shadow:0 4px 20px rgba(124,58,237,.35)}',
+      '.card-front::after{content:"?";font-size:1.9rem;font-weight:800;color:rgba(255,255,255,.35)}',
+      '.card-back{background:linear-gradient(135deg,#1e293b,#334155);',
+      '  border:1px solid rgba(255,255,255,.15);transform:rotateY(180deg)}',
+      '.card.matched .card-back{background:linear-gradient(135deg,#064e3b,#10b981);',
+      '  box-shadow:0 0 22px rgba(16,185,129,.55)}',
+      '.card.matched{animation:pulse .55s ease}',
+      '@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}',
+      '.restart-btn{background:linear-gradient(135deg,' + params.theme.primary + ',' + params.theme.accent + ');',
+      '  color:#fff;border:0;padding:14px 32px;border-radius:12px;font-size:1.05rem;',
+      '  font-weight:600;cursor:pointer;font-family:inherit;',
+      '  box-shadow:0 8px 24px rgba(124,58,237,.4)}',
+      '.badge{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}',
+      '.badge span{background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.3);',
+      '  color:#6ee7b7;padding:6px 12px;border-radius:20px;font-size:.72rem}',
+      '.win{position:fixed;inset:0;background:rgba(2,6,23,.85);backdrop-filter:blur(8px);',
+      '  display:none;align-items:center;justify-content:center;z-index:100}',
+      '.win.show{display:flex}',
+      '.win-card{background:linear-gradient(135deg,#1e1b4b,#0f172a);',
+      '  border:1px solid rgba(124,58,237,.4);border-radius:24px;padding:40px;',
+      '  text-align:center;max-width:360px;margin:20px;',
+      '  box-shadow:0 24px 64px rgba(124,58,237,.4)}',
+      '.win-emoji{font-size:4rem;margin-bottom:8px}',
+      '.win-card h2{font-size:2rem;margin-bottom:8px;color:#fbbf24}',
+      '.win-card p{color:#94a3b8;margin-bottom:20px}',
+      '.win-card button{background:linear-gradient(135deg,' + params.theme.primary + ',' + params.theme.accent + ');',
+      '  color:#fff;border:0;padding:12px 28px;border-radius:10px;',
+      '  font-size:1rem;font-weight:600;cursor:pointer;font-family:inherit}',
+      '@media(max-width:500px){h1{font-size:1.55rem}.board{gap:8px}',
+      '  .card-front,.card-back{font-size:1.8rem}}'
+    ].join('\n');
+
+    /* --- الصفحة الكاملة التي ستُكتب في الذاكرة --- */
+    var page = [
+      '<!DOCTYPE html>',
+      '<html lang="ar" dir="rtl">',
+      '<head>',
+      '<meta charset="UTF-8">',
+      '<meta http-equiv="Content-Security-Policy" ' +
+        'content="default-src \'self\' \'unsafe-inline\'; frame-ancestors \'none\';">',
+      '<title>' + params.title + '</title>',
+      '<style>' + css + '</style>',
+      '</head>',
+      '<body>',
+      '<div class="game-container">',
+      '  <header>',
+      '    <h1>🎴 ' + params.title + '</h1>',
+      '    <p class="subtitle">اعثر على جميع الأزواج المتطابقة</p>',
+      '  </header>',
+      '  <div class="stats">',
+      '    <div class="stat"><span class="label">الحركات</span><span id="moves">0</span></div>',
+      '    <div class="stat"><span class="label">الوقت</span><span id="timer">00:00</span></div>',
+      '    <div class="stat"><span class="label">الأزواج</span><span id="pairs">0 / ' + params.pairs + '</span></div>',
+      '  </div>',
+      '  <div class="board" id="board">' + cardsHtml + '</div>',
+      '  <button id="restart" class="restart-btn">🔄 إعادة اللعب (يُعاد الاتصال بالخادم)</button>',
+      '  <div class="badge">',
+      '    <span>🛡️ Server-Driven</span>',
+      '    <span>🔒 IIFE</span>',
+      '    <span>📡 Deck من الخادم</span>',
+      '    <span>💥 Self-Destruct</span>',
+      '    <span>🚫 Frame-Ancestors: none</span>',
+      '  </div>',
+      '</div>',
+      '<div class="win" id="winModal">',
+      '  <div class="win-card">',
+      '    <div class="win-emoji">🏆</div>',
+      '    <h2>مبروك!</h2>',
+      '    <p>أكملت جميع الأزواج</p>',
+      '    <button onclick="location.reload()">العب مرة أخرى</button>',
+      '  </div>',
+      '</div>',
+      '<script>' + gameCode + '<\/script>',
+      '</body>',
+      '</html>'
+    ].join('\n');
+
+    /* ============================================================
+       2. مسح المستند وبناء الصفحة الثانية من الصفر
+       ============================================================ */
+    document.open();
+    document.write(page);
+    document.close();
+  };
+
+  /* ============================================================
+     منطق اللعبة — يُحقن كنص في الصفحة الجديدة
+     ============================================================ */
+  function gameLogic(params) {
+    var boardEl   = document.getElementById('board');
+    var movesEl   = document.getElementById('moves');
+    var timerEl   = document.getElementById('timer');
+    var pairsEl   = document.getElementById('pairs');
+    var winModal  = document.getElementById('winModal');
+
+    var firstCard = null, lock = false;
+    var moves = 0, matches = 0, seconds = 0, timerId = null;
+
+    function fmt(s) {
+      var m = Math.floor(s / 60), r = s % 60;
+      return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+    }
+
+    boardEl.addEventListener('click', function (e) {
+      var card = e.target.closest('.card');
+      if (!card || lock) return;
+      if (card.classList.contains('flipped') || card.classList.contains('matched')) return;
+
+      /* أول حركة: ابدأ المؤقت */
+      if (!timerId) {
+        timerId = setInterval(function () {
+          seconds++;
+          timerEl.textContent = fmt(seconds);
+        }, 1000);
+      }
+
+      card.classList.add('flipped');
+      if (!firstCard) { firstCard = card; return; }
+
+      moves++;
+      movesEl.textContent = moves;
+      lock = true;
+      var second = card;
+
+      if (firstCard.getAttribute('data-emoji') ===
+          second.getAttribute('data-emoji')) {
+
+        setTimeout(function () {
+          firstCard.classList.add('matched');
+          second.classList.add('matched');
+          matches++;
+          pairsEl.textContent = matches + ' / ' + params.pairs;
+          firstCard = null; lock = false;
+
+          if (matches === params.pairs) {
+            clearInterval(timerId);
+            winModal.classList.add('show');
+          }
+        }, 400);
+
+      } else {
+        setTimeout(function () {
+          firstCard.classList.remove('flipped');
+          second.classList.remove('flipped');
+          firstCard = null; lock = false;
+        }, 800);
+      }
+    });
+
+    /* إعادة اللعب = إعادة تحميل = طلب جديد من الخادم = خلط جديد */
+    document.getElementById('restart').addEventListener('click', function () {
+      location.reload();
+    });
+  }
+
+  /* ============================================================
+     3. طلب الأوامر من الخادم (هذا هو جوهر المعمارية)
+     ============================================================ */
+  try {
+    /* ← اسم الملف حسب خادمك: server.php أو /server */
+    var response = await fetch('/server', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store'
+    });
+
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+
+    var data = await response.json();
+
+    if (data.status === 'execute') {
+      /* تمرير البيانات من الخادم إلى دالة التوليد */
+      renderEngine(data.params, data.token);
+    } else {
+      throw new Error('access denied');
+    }
+
+  } catch (e) {
+    /* إخفاء التفاصيل — فقط رسالة عامة */
+    document.body.innerHTML =
+      '<div style="color:#f87171;padding:80px 40px;text-align:center;' +
+      'font-family:sans-serif;direction:rtl">' +
+      '<h2>⚠️ تعذّر الاتصال بالخادم</h2>' +
+      '<p style="color:#94a3b8">هذا الملف يعمل فقط عبر خادم. ' +
+      'شغّل <code style="color:#fbbf24">php -S localhost:5500</code> ' +
+      'أو <code style="color:#fbbf24">node server.js</code>.</p>' +
+      '</div>';
+
+  } finally {
+    /* ============================================================
+       4. التدمير الذاتي
+       ============================================================ */
+    renderEngine = null;
+    gameLogic = null;
+  }
+})();
+</script>
+</body>
+</html>
